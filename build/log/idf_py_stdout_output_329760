@@ -1,0 +1,16 @@
+[1/10] Performing build step for 'bootloader'
+[1/1] cd /root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/build/bootloader/esp-idf/esptool_py && /root/.espressif/python_env/idf5.4_py3.10_env/bin/python /root/esp/ESP_IDF_v5.4.2/v5.4.2/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 bootloader 0x0 /root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/build/bootloader/bootloader.bin
+Bootloader binary size 0x5610 bytes. 0x29f0 bytes (33%) free.
+[2/8] Building C object esp-idf/main/CMakeFiles/__idf_main.dir/udp_task.c.obj
+[3/8] Building C object esp-idf/main/CMakeFiles/__idf_main.dir/udp_comm.c.obj
+[4/8] Linking C static library esp-idf/main/libmain.a
+[5/8] Generating ld/sections.ld
+[6/8] Linking CXX executable test1.elf
+[7/8] Generating binary image from built executable
+esptool.py v4.9.0
+Creating esp32c6 image...
+Merged 2 ELF sections
+Successfully created esp32c6 image.
+Generated /root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/build/test1.bin
+[8/8] cd /root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/build/esp-idf/esptool_py && /root/.espressif/python_env/idf5.4_py3.10_env/bin/python /root/esp/ESP_IDF_v5.4.2/v5.4.2/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 partition --type app /root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/build/partition_table/partition-table.bin /root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/build/test1.bin
+test1.bin binary size 0xcf6e0 bytes. Smallest app partition is 0x100000 bytes. 0x30920 bytes (19%) free.
