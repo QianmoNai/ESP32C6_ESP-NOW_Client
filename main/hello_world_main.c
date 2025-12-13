@@ -88,6 +88,7 @@ static void wifi_status_monitor_task(void *pvParameters)
 
 void app_main(void)
 {
+    //test
     ESP_LOGI(TAG, "ESP32-C6 WiFi连接演示程序启动");
     
     print_chip_info();

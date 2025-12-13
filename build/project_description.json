@@ -1,7 +1,7 @@
 {
     "version":            "1.2",
     "project_name":       "test1",
-    "project_version":    "1",
+    "project_version":    "6cf9127-dirty",
     "project_path":       "/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1",
     "idf_path":           "/root/esp/ESP_IDF_v5.4.2/v5.4.2/esp-idf",
     "build_dir":          "/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/build",

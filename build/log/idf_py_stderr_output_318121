@@ -1,7 +1,0 @@
-CMake Error at run_serial_tool.cmake:67 (message):
-  
-  /root/.espressif/python_env/idf5.4_py3.10_env/bin/python;;/root/esp/ESP_IDF_v5.4.2/v5.4.2/esp-idf/components/esptool_py/esptool/esptool.py;--chip;esp32c6
-  failed.
-
-
-
