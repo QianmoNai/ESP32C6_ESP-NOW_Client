@@ -22,13 +22,7 @@
 
 ### 配置项目
 
-1. 在[main/wifi_config.h](main/wifi_config.h)文件中设置您的WiFi SSID和密码：
-   ```c
-   #define WIFI_SSID "your_wifi_ssid"
-   #define WIFI_PASSWORD "your_wifi_password"
-   ```
-
-2. （可选）在[main/espnow_task.c](main/espnow_task.c)中修改ESP-NOW通信配置：
+1. （可选）在[main/espnow_task.c](main/espnow_task.c)中修改ESP-NOW通信配置：
    - 修改WiFi信道（默认为6，与主机保持一致）
    - 调整发送数据的频率
    - 修改广播消息的内容和间隔
