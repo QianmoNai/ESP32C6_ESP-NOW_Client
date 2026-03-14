@@ -70,10 +70,6 @@ idf.py build flash monitor
     * 硬件连接不正确：运行 `idf.py -p PORT monitor`，并重启开发板查看是否有输出日志。
     * 下载波特率过高：在 `menuconfig` 菜单中降低波特率，再试一次。
 
-* WiFi连接失败
-    * 检查[wifi_config.h](main/wifi_config.h)中的SSID和密码是否正确
-    * 确保WiFi网络在范围内且正常工作
-
 * ESP-NOW通信问题
     * 确保主机和从机在同一WiFi信道上（默认为信道6）
     * 检查设备间的距离和信号强度
