@@ -87,10 +87,8 @@ static void espnow_communication_task(void *pvParameters)
     uint32_t last_heartbeat_time = xTaskGetTickCount();
     uint32_t messages_received = 0;
 
-    uint32_t messages_received = 0;
-    char send_value = (char)(messages_received & 0xFF);
-
     uint32_t messages_sent = 0;
+    char send_value = (char)(messages_received & 0xFF);
 
     uint8_t send_data_flag = 0;
 
