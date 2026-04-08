@@ -1,6 +1,8 @@
 #include "espnow_task.h"
 #include "espnow_comm.h"
 #include "wifi_manager.h"
+#include "wifi_config.h"
+#include "Serial.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -12,6 +14,62 @@ static const char *TAG = "espnow_task";
 static TaskHandle_t espnow_task_handle = NULL;
 static bool espnow_task_running = false;
 static uint32_t message_count = 0;
+
+/**
+ * @brief 从 MSG#xxx@yyyms 格式的消息中提取#和@之间的数字
+ * @param data 接收到的原始数据
+ * @param len 数据长度
+ * @return 提取的数字（如 387），如果未找到则返回 0
+ */
+static uint32_t extract_message_number(const uint8_t* data, uint8_t len)
+{
+    if (!data || len < 5) {
+        return 0;
+    }
+    
+    // 查找 '#' 字符位置
+    int hash_pos = -1;
+    for (int i = 0; i < len; i++) {
+        if (data[i] == '#') {
+            hash_pos = i;
+            break;
+        }
+    }
+    
+    if (hash_pos < 0) {
+        return 0;
+    }
+    
+    // 查找 '@' 字符位置
+    int at_pos = -1;
+    for (int i = hash_pos + 1; i < len; i++) {
+        if (data[i] == '@') {
+            at_pos = i;
+            break;
+        }
+    }
+    
+    if (at_pos < 0 || at_pos <= hash_pos + 1) {
+        return 0;
+    }
+    
+    // 提取#和@之间的数字字符串
+    char num_str[16] = {0};
+    int num_len = at_pos - hash_pos - 1;
+    if (num_len >= sizeof(num_str)) {
+        num_len = sizeof(num_str) - 1;
+    }
+    
+    memcpy(num_str, &data[hash_pos + 1], num_len);
+    num_str[num_len] = '\0';
+    
+    // 转换为数字
+    uint32_t number = atoi(num_str);
+    
+    ESP_LOGI(TAG, "Extracted number from MSG: %s -> %lu", num_str, number);
+    
+    return number;
+}
 
 static void espnow_communication_task(void *pvParameters);
 
@@ -91,6 +149,7 @@ static void espnow_communication_task(void *pvParameters)
     char send_value = (char)(messages_received & 0xFF);
 
     uint8_t send_data_flag = 0;
+    uint8_t slave1_status = 0;  // 从机1的状态
 
     while (espnow_task_running) {
         // ESP-NOW通信应该始终就绪
@@ -122,19 +181,36 @@ static void espnow_communication_task(void *pvParameters)
                      recv_msg.mac_addr[3], recv_msg.mac_addr[4], recv_msg.mac_addr[5],
                      msg_type, recv_msg.len);
             }
+            
+            // 如果是 MSG#xxx@yyyms 格式的消息，提取数字并获取从机状态
+            if (recv_msg.len >= 5 && recv_msg.data[0] == 'M' && recv_msg.data[1] == 'S' && recv_msg.data[2] == 'G') {
+                uint32_t msg_number = extract_message_number(recv_msg.data, recv_msg.len);
+                // 根据从机编号提取对应位的状态
+                // SLAVE_NUMBER=1 取千位, =2 取百位, =3 取十位, =4 取个位
+                static const uint32_t divisors[] = {1000, 100, 10, 1};
+                slave1_status = (uint8_t)((msg_number / divisors[SLAVE_NUMBER - 1]) % 10);
+                
+                // 格式化要发送的字符串（发送从机状态）
+                char uart_send_buf[32];
+                snprintf(uart_send_buf, sizeof(uart_send_buf), "%d\r\n", slave1_status);
+                
+                // 通过串口发送从机状态
+                serial_send_data((const uint8_t*)uart_send_buf, strlen(uart_send_buf));
+                
+                ESP_LOGI(TAG, "Slave%d status: %d (from %lu), sent via UART", SLAVE_NUMBER, slave1_status, msg_number);
+            }
 
             // 回复接收到的消息（一收一发模式）
-            //ret = espnow_comm_send_unicast(recv_msg.mac_addr, recv_msg.data, recv_msg.len);
+            // 发送当前从机状态给主机
             if(send_data_flag)
             {
-                uint8_t response_data[sizeof(uint32_t)];
-                memcpy(response_data, &messages_received, sizeof(uint32_t));
-                ret = espnow_comm_send_unicast(recv_msg.mac_addr, response_data , sizeof(uint32_t));send_data_flag=0;
+                uint8_t response_data[1] = {slave1_status};
+                ret = espnow_comm_send_unicast(recv_msg.mac_addr, response_data, 1);send_data_flag=0;
                 if (ret == ESP_OK) {
                     messages_sent++;
                     if (messages_sent % 50 == 0) {
-                        ESP_LOGI(TAG, "MSG: Echo sent back to sender (Sent: %lu, Received: %lu)", 
-                                messages_sent, messages_received);
+                        ESP_LOGI(TAG, "MSG: Sent slave%d status=%d to master (Sent: %lu, Received: %lu)", 
+                                SLAVE_NUMBER, slave1_status, messages_sent, messages_received);
                     }
                 } else {
                     ESP_LOGE(TAG, "MSG: Failed to send response: %s", esp_err_to_name(ret));

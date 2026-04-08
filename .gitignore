@@ -1,6 +1,10 @@
 # Build directories
 build/
 
+# SDK config backup files
+sdkconfig.old
+sdkconfig.ci
+
 # IDE
 .vscode/
 .idea/
@@ -8,3 +12,6 @@ build/
 # OS
 .DS_Store
 Thumbs.db
+
+# Log files
+*.log

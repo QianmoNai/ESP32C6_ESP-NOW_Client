@@ -8,6 +8,9 @@
   "idf.port": "/dev/ttyACM0",
   "idf.toolsPath": "/root/esp/ESP_IDF_v5.4.2/mytools",
   "idf.customExtraVars": {
+    "OPENOCD_SCRIPTS": "e:\\Espressif\\tools\\tools\\openocd-esp32\\v0.12.0-esp32-20240318/openocd-esp32/share/openocd/scripts",
+    "IDF_CCACHE_ENABLE": "1",
+    "ESP_ROM_ELF_DIR": "e:\\Espressif\\tools\\tools\\esp-rom-elfs\\20240305/",
     "IDF_TARGET": "esp32c6"
   },
   "clangd.path": "/root/esp/ESP_IDF_v5.4.2/mytools/tools/esp-clang/esp-18.1.2_20240912/esp-clang/bin/clangd",

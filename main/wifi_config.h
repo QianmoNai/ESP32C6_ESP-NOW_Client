@@ -5,4 +5,7 @@
 #define YOUR_WIFI_SSID "*************"
 #define YOUR_WIFI_PASSWORD "***************"
 
+// 从机编号配置（1-4），用于从状态数字中提取对应位的状态
+#define SLAVE_NUMBER 2
+
 #endif // WIFI_CONFIG_H
