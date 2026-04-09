@@ -6,8 +6,12 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/queue.h"
 #include <string.h>
 #include <stdio.h>
+
+// 引用 hello_world_main.c 中定义的转发队列
+extern QueueHandle_t uart_to_espnow_queue;
 
 static const char *TAG = "espnow_task";
 
@@ -219,6 +223,18 @@ static void espnow_communication_task(void *pvParameters)
 
         } else if (ret != ESP_ERR_TIMEOUT) {
             ESP_LOGW(TAG, "MSG: Error receiving ESP-NOW message: %s", esp_err_to_name(ret));
+        }
+
+        // 检查 UART → ESP-NOW 转发队列，将单字节数据发给主机
+        uint8_t fwd_byte;
+        if (uart_to_espnow_queue != NULL &&
+            xQueueReceive(uart_to_espnow_queue, &fwd_byte, 0) == pdTRUE) {
+            esp_err_t fwd_ret = espnow_comm_send_unicast(master_mac, &fwd_byte, 1);
+            if (fwd_ret == ESP_OK) {
+                ESP_LOGI(TAG, "FWD: UART byte 0x%02X sent to master via ESP-NOW", fwd_byte);
+            } else {
+                ESP_LOGE(TAG, "FWD: Failed to send 0x%02X: %s", fwd_byte, esp_err_to_name(fwd_ret));
+            }
         }
 
         // 心跳检测 - 每10秒输出一次状态

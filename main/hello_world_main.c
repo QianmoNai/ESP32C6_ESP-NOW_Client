@@ -10,12 +10,17 @@
 #include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/queue.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_system.h"
 #include "esp_log.h"
 #include "espnow_task.h"
 #include "Serial.h"
+
+// UART → ESP-NOW 转发队列（每个元素为 1 字节）
+QueueHandle_t uart_to_espnow_queue = NULL;
+#define UART_ESPNOW_QUEUE_SIZE 64
 
 #define WIFI_SSID YOUR_WIFI_SSID
 #define WIFI_PASSWORD YOUR_WIFI_PASSWORD
@@ -27,52 +32,41 @@ extern EventGroupHandle_t s_wifi_event_group;
 // 串口接收任务句柄
 TaskHandle_t serial_receive_task_handle = NULL;
 
-// 串口接收任务 - 持续监听串口数据
+// 串口接收任务 - 读取单字节原始数据并转发到 ESP-NOW 队列
 static void serial_receive_task(void *pvParameters)
 {
     printf("[SERIAL-RX] Serial receive task started\n");
-    
-    uint8_t rx_buffer[256];
-    char line_buffer[256];
+    printf("[SERIAL-RX] Listening on UART (GPIO%d=TX, GPIO%d=RX)\n",
+           SERIAL_TX_PIN, SERIAL_RX_PIN);
+
+    uint8_t byte;
     uint32_t receive_count = 0;
     uint32_t last_stats_time = xTaskGetTickCount();
-    
-    printf("[SERIAL-RX] Listening on UART (GPIO%d=TX, GPIO%d=RX)\n", 
-           SERIAL_TX_PIN, SERIAL_RX_PIN);
-    
+
     while (1) {
-        // 方式 1: 读取一行数据（以\n 结尾，超时 100ms）
-        int line_len = serial_read_line(line_buffer, sizeof(line_buffer), 100);
-        
-        if (line_len > 0) {
+        // 非阻塞读取 1 字节原始数据
+        int rx_bytes = serial_read_data(&byte, 1);
+
+        if (rx_bytes == 1) {
             receive_count++;
-            printf("[SERIAL-RX] Received line %lu (%d bytes): %s\n", 
-                   receive_count, line_len, line_buffer);
-            
-            // 这里可以添加数据处理逻辑
-            // 例如：解析命令、更新 UI、转发数据等
-            
-            // 示例：回显接收到的数据（Echo 模式）
-            char echo_buffer[300];
-            snprintf(echo_buffer, sizeof(echo_buffer), "%s\r\n", line_buffer);
-            serial_send_string(echo_buffer);
+            ESP_LOGI("SERIAL-RX", "RX byte #%lu: 0x%02X", receive_count, byte);
+
+            // 将字节放入队列，交给 ESP-NOW 任务转发
+            if (uart_to_espnow_queue != NULL) {
+                if (xQueueSend(uart_to_espnow_queue, &byte, pdMS_TO_TICKS(10)) != pdTRUE) {
+                    ESP_LOGW("SERIAL-RX", "Queue full, byte 0x%02X dropped", byte);
+                }
+            }
         }
-        
-        // 方式 2: 非阻塞读取原始数据（如果需要处理二进制数据）
-        // int rx_bytes = serial_read_data(rx_buffer, sizeof(rx_buffer));
-        // if (rx_bytes > 0) {
-        //     printf("[SERIAL-RX] Received %d bytes of raw data\n", rx_bytes);
-        //     // 处理二进制数据...
-        // }
-        
+
         // 每 10 秒输出一次统计信息
         uint32_t current_time = xTaskGetTickCount();
-        if ((current_time - last_stats_time) >= (10 * configTICK_RATE_HZ)) {
-            printf("[SERIAL-STATS] Received %lu lines in last 10 seconds\n", receive_count);
+        if ((current_time - last_stats_time) >= pdMS_TO_TICKS(10000)) {
+            ESP_LOGI("SERIAL-RX", "Received %lu bytes in last 10 seconds", receive_count);
             receive_count = 0;
             last_stats_time = current_time;
         }
-        
+
         // 短暂延时，降低 CPU 占用
         vTaskDelay(pdMS_TO_TICKS(10));
     }
@@ -140,6 +134,14 @@ void app_main(void)
     printf("╚════════════════════════════════════════════════════════╝\n");
     printf("\n");
     
+    // 创建 UART → ESP-NOW 转发队列
+    uart_to_espnow_queue = xQueueCreate(UART_ESPNOW_QUEUE_SIZE, sizeof(uint8_t));
+    if (uart_to_espnow_queue == NULL) {
+        ESP_LOGE(TAG, "Failed to create uart_to_espnow_queue");
+        return;
+    }
+    ESP_LOGI(TAG, "uart_to_espnow_queue created (depth: %d)", UART_ESPNOW_QUEUE_SIZE);
+
     // 创建串口接收任务
     if (xTaskCreate(serial_receive_task, "serial_receive", 4096, NULL, 3, &serial_receive_task_handle) != pdPASS) {
         ESP_LOGE(TAG, "Failed to create serial receive task");
