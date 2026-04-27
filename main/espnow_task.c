@@ -77,7 +77,7 @@ static uint32_t extract_message_number(const uint8_t* data, uint8_t len)
 
 static void espnow_communication_task(void *pvParameters);
 
-static uint8_t master_mac[]={0x7c,0x2c,0x67,0x7c,0x7c,0x68};
+static uint8_t master_mac[] = {0xAC, 0xEB, 0xE6, 0x1D, 0xD7, 0x84};
 
 esp_err_t espnow_task_start(void)
 {
