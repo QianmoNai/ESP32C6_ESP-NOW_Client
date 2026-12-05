@@ -1,152 +1,163 @@
-# ESP32-C6 ESP-NOW 从机测试工程
+<p align="center">
+  <strong>English</strong> |
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-这是一个基于 ESP-IDF 的 ESP32-C6 从机示例，当前实现的核心功能不是 LCD 显示，而是：
+> **简体中文:** [README.zh-CN.md](README.zh-CN.md) is the full Chinese overview. This file is the default English overview.
 
-- 作为 ESP-NOW 从机与主机通信
-- 通过 UART1 接收外部 MCU 的单字节数据
-- 将 UART 数据转发给主机
-- 解析主机下发的状态消息，并把对应从机状态通过 UART 回传
+# ESP32-C6 ESP-NOW slave
 
-适合用于主从控制链路验证、无线状态回传、串口到 ESP-NOW 的桥接测试。
-
-## 项目当前行为
-
-上电后，程序会完成以下工作：
-
-1. 初始化 UART1
-2. 创建 UART -> ESP-NOW 转发队列
-3. 启动串口接收任务，非阻塞读取单字节数据
-4. 启动 ESP-NOW 任务，并以 `STA` 模式在固定信道上工作
-5. 接收主机消息、解析状态、单播响应主机
-
-当前数据流如下：
+ESP-IDF firmware for an **ESP32-C6** acting as an **ESP-NOW slave**. It reads single bytes from an external microcontroller on UART1, forwards each byte to one host, and writes that host’s status digit back out UART1.
 
 ```text
-外部 MCU --UART--> ESP32-C6 从机 --ESP-NOW--> 主机
-主机 --ESP-NOW--> ESP32-C6 从机 --UART--> 外部 MCU
+External MCU --UART1--> ESP32-C6 slave --ESP-NOW--> host
+Host --ESP-NOW--> ESP32-C6 slave --UART1--> external MCU
 ```
 
-## 功能说明
+The CMake project name is `test1`. The checked-in [`sdkconfig`](sdkconfig) selects target `esp32c6`, 2 MB flash, DIO mode, and the single-app partition table. `CONFIG_IDF_INIT_VERSION` in that file is `5.4.2`.
 
-- UART1 单字节接收与转发
-- ESP-NOW 单播发送与接收
-- 主机状态消息解析
-- 根据 `SLAVE_NUMBER` 提取对应从机状态位
-- 将状态值以 ASCII 数字加 `\r\n` 的形式发送到串口
-- 周期性输出通信统计日志
+## What the running firmware does
 
-## 硬件要求
+[`main/CMakeLists.txt`](main/CMakeLists.txt) compiles [`hello_world_main.c`](main/hello_world_main.c), [`Serial.c`](main/Serial.c), [`espnow_comm.c`](main/espnow_comm.c), and [`espnow_task.c`](main/espnow_task.c).
 
-- 1 块 ESP32-C6 开发板
-- 1 个支持 ESP-NOW 的主机设备
-- 1 个外部 MCU 或串口设备（可选，用于 UART 联调）
+After reset, `app_main`:
 
-## 串口配置
+1. Prints chip information.
+2. Initializes UART1.
+3. Prints a startup banner. That banner still lists GPIO18 / GPIO19, line reception, and echo. The pins and the receive task below are what the firmware runs.
+4. Creates the UART-to-ESP-NOW byte queue (depth 64).
+5. Starts the serial receive task (priority 3, stack 4096).
+6. Starts the ESP-NOW task (priority 10, stack 4096).
 
-当前串口配置定义在 [main/Serial.h](/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/main/Serial.h)：
+The serial task reads one byte at a time and queues it. The ESP-NOW task starts Wi-Fi in STA mode on a fixed channel, receives frames, parses host status text, writes the selected digit to UART, replies to the host with one status byte, and forwards queued UART bytes to the host.
 
-- UART 端口：`UART1`
-- 波特率：`115200`
-- TX 引脚：`GPIO4`
-- RX 引脚：`GPIO6`
-- 数据格式：`8N1`
+[`wifi_manager.c`](main/wifi_manager.c), [`event_handler.c`](main/event_handler.c), and [`udp_task.h`](main/udp_task.h) are in the tree. They are not part of this component build. There is no `udp_task.c`.
 
-建议按下面方式连接：
+## Hardware
 
-| ESP32-C6 | 外部设备 |
+- One ESP32-C6 board
+- One ESP-NOW host on the same channel, using the MAC compiled into the slave
+- An external MCU, or a USB-UART adapter, when the UART bridge is under test
+
+Two UARTs are in use:
+
+| Port | Role | Settings in this tree |
+| --- | --- | --- |
+| UART0 | ESP-IDF console and `idf.py monitor` | Default pins, 115200 baud ([`sdkconfig`](sdkconfig): `CONFIG_ESP_CONSOLE_UART_DEFAULT`, `CONFIG_ESP_CONSOLE_UART_BAUDRATE`) |
+| UART1 | External MCU data | GPIO4 TX, GPIO6 RX, 115200 8N1, no flow control ([`main/Serial.h`](main/Serial.h)) |
+
+UART1 wiring:
+
+| ESP32-C6 | External device |
 | --- | --- |
-| `GPIO4` TX | 对方 RX |
-| `GPIO6` RX | 对方 TX |
-| `GND` | 对方 GND |
+| GPIO4 TX | Peer RX |
+| GPIO6 RX | Peer TX |
+| GND | Peer GND |
 
-注意：
+The serial task logs these GPIO numbers. The boxed banner printed just before that log still says GPIO18 and GPIO19.
 
-- 程序启动横幅里写的引脚提示与当前代码不一致时，请以 [main/Serial.h](/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/main/Serial.h) 为准。
-- UART 接收逻辑目前按“1 字节”处理，不是整包或整行协议。
+## UART
 
-## ESP-NOW 配置
+Defined in [`main/Serial.h`](main/Serial.h) and used by the receive task in [`main/hello_world_main.c`](main/hello_world_main.c):
 
-当前关键配置位于 [main/espnow_task.c](/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/main/espnow_task.c)：
+- Port `UART_NUM_1`
+- 115200 baud, 8 data bits, no parity, 1 stop bit
+- TX GPIO4, RX GPIO6, RTS and CTS left unused
+- Driver buffers of 256 bytes in each direction
 
-- 主机 MAC 地址：`master_mac`
-- 工作信道：当前代码默认 `channel = 1`
-- Wi-Fi 模式：`WIFI_MODE_STA`
+The receive task calls `serial_read_data` for one byte and does not wait for a newline. [`serial_read_line`](main/Serial.c) is implemented and is not called by the running tasks. Received bytes are not written back out UART1.
 
-开始联调前，请至少检查下面两项：
+Each byte is logged with tag `SERIAL-RX` and queued on `uart_to_espnow_queue`. If the queue does not accept the byte within 10 ms, the task logs a drop and continues. About every 10 seconds it logs how many bytes it saw in that window, then clears that counter.
 
-1. 将 `master_mac` 改成你的主机 MAC 地址
-2. 确保主从设备工作在相同信道
+## ESP-NOW
 
-## 从机编号配置
-
-在 [main/wifi_config.h](/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/main/wifi_config.h) 中配置：
+Values compiled in [`main/espnow_task.c`](main/espnow_task.c):
 
 ```c
-#define SLAVE_NUMBER 1
+static uint8_t master_mac[] = {0xAC, 0xEB, 0xE6, 0x1D, 0xD7, 0x84};
+
+espnow_comm_config_t config = {
+    .channel = 1,
+    .mode = WIFI_MODE_STA
+};
 ```
 
-`SLAVE_NUMBER` 取值范围为 `1-4`，用于从主机消息中提取对应位状态：
+Set `master_mac` to the host MAC before a link test, and keep the host on the same channel. The comment above this struct still says channel 6. The assignment `.channel = 1` is what [`espnow_comm_init`](main/espnow_comm.c) applies, and the task logs that channel at startup.
 
-- `1`：千位
-- `2`：百位
-- `3`：十位
-- `4`：个位
+Initialization in [`main/espnow_comm.c`](main/espnow_comm.c):
 
-例如主机发送：
+- Initializes NVS. On `ESP_ERR_NVS_NO_FREE_PAGES` or `ESP_ERR_NVS_NEW_VERSION_FOUND`, it erases the NVS partition and initializes NVS again.
+- Starts Wi-Fi in the configured mode without joining an access point, then sets the channel.
+- Initializes ESP-NOW with encryption off.
+- Adds the broadcast peer `FF:FF:FF:FF:FF:FF` on the configured channel.
+- Queues received frames (depth 10). The copy keeps at most 250 bytes.
+
+A unicast send adds or updates a peer for the destination MAC with channel 0 (the current channel) and encryption off. The running task sends 1-byte unicasts. `espnow_comm_send_broadcast` is in `espnow_comm.c` and is not called by the task.
+
+[`main/wifi_config.h`](main/wifi_config.h) still defines `YOUR_WIFI_SSID` and `YOUR_WIFI_PASSWORD` as placeholders. The compiled ESP-NOW path does not read them. [`main/hello_world_main.c`](main/hello_world_main.c) defines `WIFI_SSID` and `WIFI_PASSWORD` from those names and does not expand them.
+
+## Slave number
+
+[`main/wifi_config.h`](main/wifi_config.h) currently contains:
+
+```c
+#define SLAVE_NUMBER 2
+```
+
+Use 1, 2, 3, or 4. The task divides the integer from the host message by 1000, 100, 10, or 1 and keeps that decimal digit:
+
+| `SLAVE_NUMBER` | Place value |
+| --- | --- |
+| 1 | thousands (`/ 1000 % 10`) |
+| 2 | hundreds (`/ 100 % 10`) |
+| 3 | tens (`/ 10 % 10`) |
+| 4 | ones (`/ 1 % 10`) |
+
+For a host integer of 3874:
+
+| `SLAVE_NUMBER` | Digit |
+| --- | --- |
+| 1 | 3 |
+| 2 | 8 |
+| 3 | 7 |
+| 4 | 4 |
+
+With the current `#define`, this example yields 8. A value outside 1–4 indexes that divisor table out of range. For an integer with more than four digits, slave 1 is still the thousands digit, `(n / 1000) % 10`.
+
+## Messages
+
+### Host to slave
+
+The receive callback queues every ESP-NOW frame. The task treats a frame as a status message when its length is at least 5 and the first three bytes are `MSG`. The sender MAC does not have to equal `master_mac` for this parse.
+
+`extract_message_number` takes the text between the first `#` and the next `@` and parses it with `atoi`. The shape used in the task comments is:
 
 ```text
 MSG#3874@20ms
 ```
 
-则：
+If `#` or `@` is missing, or the span between them is empty, the parsed number is 0. The task still writes a UART status line for every buffer that passed the `MSG` check.
 
-- `SLAVE_NUMBER = 1` 时提取 `3`
-- `SLAVE_NUMBER = 2` 时提取 `8`
-- `SLAVE_NUMBER = 3` 时提取 `7`
-- `SLAVE_NUMBER = 4` 时提取 `4`
-
-提取后的状态值会通过 UART 发送为：
+The UART line is an ASCII digit plus CR LF, from `snprintf(..., "%d\r\n", status)`:
 
 ```text
-<状态数字>\r\n
+8\r\n
 ```
 
-## 消息行为
+### Slave to host
 
-### 主机 -> 从机
+The task sends two kinds of unicast:
 
-当前从机会处理来自 `master_mac` 的 ESP-NOW 消息。
+1. **Status reply.** When the source MAC equals `master_mac`, the task sends one raw byte, value 0–9, to that same MAC. The byte is the status digit after any `MSG` parse of this frame. A frame from the host that is not `MSG…` still gets this reply, using the digit stored by the last `MSG` parse (initially 0). A `MSG` frame from any other MAC updates that digit and the UART line, and does not by itself send this reply. The reply byte is not the ASCII line.
+2. **UART forward.** Each loop takes at most one byte from `uart_to_espnow_queue` and sends that byte, unchanged, to `master_mac`.
 
-其中最重要的一类是：
+The loop ends with a 10 ms delay, so a UART byte waits in the queue until the ESP-NOW task reaches it.
 
-```text
-MSG#xxx@yyyms
-```
+## Quick start
 
-程序会提取 `#` 与 `@` 之间的数字，并按 `SLAVE_NUMBER` 取出对应状态位。
-
-### 从机 -> 主机
-
-从机向主机发送两类数据：
-
-- 接收到主机消息后，回复 1 字节当前从机状态
-- 当 UART 收到 1 字节数据时，立即将该字节单播转发给主机
-
-## 快速开始
-
-### 1. 安装 ESP-IDF
-
-请先安装可用于 `esp32c6` 目标的 ESP-IDF 环境。
-
-### 2. 修改配置
-
-联调前建议检查以下文件：
-
-- [main/espnow_task.c](/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/main/espnow_task.c)：主机 MAC、ESP-NOW 信道
-- [main/wifi_config.h](/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/main/wifi_config.h)：`SLAVE_NUMBER`
-- [main/Serial.h](/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/main/Serial.h)：UART 引脚和波特率
-
-### 3. 编译、烧录、查看日志
+1. Install an ESP-IDF that can build `esp32c6`. The `sdkconfig` in this repository was generated with ESP-IDF 5.4.2. [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) uses the `espressif/idf` image tag `latest`.
+2. Point `master_mac` and `.channel` in [`main/espnow_task.c`](main/espnow_task.c) at the host, and set `SLAVE_NUMBER` in [`main/wifi_config.h`](main/wifi_config.h).
+3. From the repository root:
 
 ```bash
 idf.py set-target esp32c6
@@ -154,80 +165,92 @@ idf.py build
 idf.py -p <PORT> flash monitor
 ```
 
-## 工程结构
+`idf.py monitor` attaches to the console on UART0. The external MCU stays on UART1.
+
+## Layout
 
 ```text
-test1
-├── CMakeLists.txt
-├── README.md
-├── backup.sh
-├── sdkconfig
-└── main
-    ├── CMakeLists.txt
-    ├── hello_world_main.c   程序入口，创建任务与队列
-    ├── Serial.c             UART 初始化、发送、非阻塞接收
-    ├── Serial.h             UART 引脚与参数配置
-    ├── espnow_comm.c        ESP-NOW 初始化、收发、回调、队列
+.
+├── CMakeLists.txt          # project(test1)
+├── README.md               # English overview (GitHub default)
+├── README.zh-CN.md         # Chinese overview
+├── backup.sh               # local archive script, see notes
+├── sdkconfig               # esp32c6, 2 MB, DIO, single-app
+├── .devcontainer/          # Espressif IDF dev container
+└── main/
+    ├── CMakeLists.txt      # compiled sources
+    ├── hello_world_main.c  # entry, queue, serial task
+    ├── Serial.c            # UART init, read, write
+    ├── Serial.h            # UART pins and baud
+    ├── espnow_comm.c       # ESP-NOW init, peers, send, receive
     ├── espnow_comm.h
-    ├── espnow_task.c        主通信任务、状态解析、UART 转发
+    ├── espnow_task.c       # host MAC, channel, parse, forward
     ├── espnow_task.h
-    ├── wifi_config.h        从机编号等本地配置
-    ├── wifi_manager.c       预留的 Wi-Fi 管理代码
+    ├── wifi_config.h       # SLAVE_NUMBER and unused Wi-Fi macros
+    ├── wifi_manager.c      # not compiled
     ├── wifi_manager.h
-    ├── event_handler.c      预留的事件处理代码
-    └── event_handler.h
+    ├── event_handler.c     # not compiled
+    ├── event_handler.h
+    └── udp_task.h          # declarations only; no udp_task.c
 ```
 
-注意：
+## Notes
 
-- 当前实际参与编译的核心源文件见 [main/CMakeLists.txt](/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/main/CMakeLists.txt)。
-- `wifi_manager.*` 和 `event_handler.*` 目前保留在目录中，但未加入当前组件编译列表。
+- Wire UART1 from [`main/Serial.h`](main/Serial.h). The banner in [`main/hello_world_main.c`](main/hello_world_main.c) still prints GPIO18 / GPIO19, “line-based reception”, and “echo mode”. The serial task logs the `Serial.h` pins, reads one raw byte, and does not write that byte back to UART1.
+- Use `.channel = 1` in [`main/espnow_task.c`](main/espnow_task.c). The comment on the previous line still says channel 6. The example in [`main/espnow_comm.h`](main/espnow_comm.h) also shows `.channel = 6`.
+- `YOUR_WIFI_SSID` and `YOUR_WIFI_PASSWORD` are not used to join a network in this build.
+- [`backup.sh`](backup.sh) archives the fixed directory `/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1` into a sibling `backups` folder. It does not archive an arbitrary clone of this repository.
+- The ESP-NOW task prints a statistics block about every 10 seconds. With `CONFIG_FREERTOS_HZ=100`, the printed “Uptime” is `(tick_delta * 1000) / CONFIG_FREERTOS_HZ`, so a 10-second gap is shown as about 10000. The receive and send rates divide the cumulative counters by that printed value. `message_count` is never increased, so “Total Processed” stays 0. The `SERIAL-RX` 10-second line is a separate counter, and that one does reset.
+- ESP-NOW peer entries in this firmware set `encrypt` to false.
+- This repository has no `LICENSE` file. [`hello_world_main.c`](main/hello_world_main.c), [`Serial.c`](main/Serial.c), and [`Serial.h`](main/Serial.h) still carry the Espressif sample header `SPDX-License-Identifier: CC0-1.0`.
 
-## 已知注意事项
+## Troubleshooting
 
-- [main/wifi_config.h](/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/main/wifi_config.h) 中的 `YOUR_WIFI_SSID` 和 `YOUR_WIFI_PASSWORD` 在当前实现里没有实际参与 ESP-NOW 通信流程。
-- [main/hello_world_main.c](/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/main/hello_world_main.c) 中的启动提示文案和真实 UART 引脚定义可能不一致，联调时请以 [main/Serial.h](/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/main/Serial.h) 为准。
-- [main/espnow_task.c](/root/project/ESP32-C6-LCD-1.47-Demo/ESP32-C6/test1/main/espnow_task.c) 里关于“信道 6”的注释与当前实际配置 `channel = 1` 不一致，联调时请以代码赋值为准。
+### The board does not flash
 
-## 故障排查
+- Pass the board’s serial port to `idf.py -p`.
+- Lower the download baud rate.
+- Hold `BOOT`, then start the download again.
 
-### 无法烧录
+### ESP-NOW stays quiet
 
-- 确认开发板串口号正确
-- 尝试降低烧录波特率
-- 长按 `BOOT` 后重新下载
+- Put the host on the slave channel. The slave assignment is channel 1 until that line changes.
+- Set `master_mac` to the host MAC. Status replies are sent only when the source MAC matches. UART bytes are addressed to `master_mac`.
+- Leave both sides in ESP-NOW. This firmware starts Wi-Fi STA and does not join an access point.
+- The tree does not record a range, supply, or antenna test.
 
-### 收不到 ESP-NOW 数据
+### UART stays quiet
 
-- 主从设备信道是否一致
-- `master_mac` 是否填写正确
-- 双方是否都已启动并进入 ESP-NOW 工作状态
-- 距离、供电、天线环境是否正常
+- Cross TX to RX, and tie the grounds together.
+- Use 115200 8N1 on the peer, or change `SERIAL_BAUD_RATE` and the peer together.
+- Use GPIO4 and GPIO6 for the data pair. The banner’s GPIO18 and GPIO19 are not the UART1 pins in `Serial.h`.
+- Console output on UART0 is separate from this data link. `idf.py monitor` shows the console, not the UART1 byte stream.
 
-### UART 无数据
+### The status digit disagrees with the host
 
-- 交叉连接是否正确：`TX -> RX`、`RX -> TX`
-- 双方波特率是否一致
-- 是否共地
-- 是否误按了启动横幅中的旧引脚说明接线
+- Keep `SLAVE_NUMBER` in 1–4, on the place the host encoded.
+- Send a payload that starts with `MSG`, is at least 5 bytes, and has an integer between `#` and `@`.
+- The UART status is one ASCII digit plus `\r\n`. The ESP-NOW status reply is one binary byte, and only for a source MAC equal to `master_mac`.
+- A `MSG` frame from another MAC still updates the UART line.
 
-### 状态值不对
+## Logs
 
-- 检查 `SLAVE_NUMBER` 是否设置正确
-- 检查主机消息是否符合 `MSG#xxx@yyyms` 格式
-- 检查主机编码的四位状态数字顺序是否和本工程约定一致
+| Tag | What it records |
+| --- | --- |
+| `SERIAL-RX` | Each UART byte, queue drops, and the 10-second byte count |
+| `espnow_comm` | Receive length, source MAC, RSSI, hex bytes, printable text, and send success or failure |
+| `espnow_task` | Channel and mode, parsed number, slave digit, forward result, and the periodic statistics block |
+| `SERIAL` | UART driver init and the configured pins |
+| `main` | Startup and queue creation |
 
-## 日志观察建议
+`espnow_comm` logs every received frame. The task’s own “RX from” line runs for the first 10 counted host frames and then every 10th counted host frame. Those counts increase only when the source MAC equals `master_mac`.
 
-串口监视器中可以重点关注以下几类日志：
+## Not in this repository
 
-- `SERIAL-RX`：串口收到的原始字节
-- `espnow_comm`：ESP-NOW 收发详情和发送结果
-- `espnow_task`：状态提取、转发、统计信息
+The tree does not include a host implementation, a timing diagram, board photos, or a multi-slave deployment guide. Slave behavior is the sources that [`main/CMakeLists.txt`](main/CMakeLists.txt) compiles.
 
-如果需要继续完善，可以下一步补上：
+---
 
-- 主从通信时序图
-- 实际测试截图
-- 主机端协议文档
-- 多从机部署说明
+<p align="center">
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
